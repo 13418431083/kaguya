@@ -1,5 +1,5 @@
 ﻿// 离线缓存：发布新版本时把 VERSION 改一下即可
-const VERSION = 'fuyu-v5-sync';
+const VERSION = 'fuyu-v6-sfx';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg',
   './assets/chara/normal.webp', './assets/bg/day.webp', './assets/bg/night.webp'];
 

@@ -907,6 +907,7 @@ function openCG(id) {
 function showNextUnlock() {
   if (!unlockQueue.length || !$('#modal').hidden || document.body.classList.contains('reporting')) return;
   const u = unlockQueue.shift();
+  SFX.celebrate();
   if (u.type === 'achv') {
     const a = u.a, cg = a.cg && CGS.find(c => c.id === a.cg);
     openModal(`
@@ -1046,6 +1047,7 @@ function viewMe() {
     <label class="field"><span>小愈该怎么称呼你？</span><input id="nickInput" value="${esc(s.nickname)}" maxlength="10" placeholder="例如：小明、前辈、哥哥……"></label>
     <div class="field"><span>主题</span><div class="seg">${[['auto', '跟随时间'], ['day', '白天'], ['night', '夜晚']].map(([v, t]) => `<button data-act="theme" data-v="${v}" class="${s.theme === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     <label class="switch-row"><span>樱花飘落特效</span><input type="checkbox" id="petalToggle" ${s.petals ? 'checked' : ''}><i class="switch"></i></label>
+    <label class="switch-row" data-sfx-skip><span>音效</span><input type="checkbox" id="sfxToggle" ${sfxEnabled() ? 'checked' : ''}><i class="switch"></i></label>
   </section>
 
   <section class="card">
@@ -1279,12 +1281,103 @@ function toast(msg, celebrate = false) {
 function onFirstCheckin(k, v) {
   if (k !== today()) { toast('已补记 ' + fmtShort(k)); return; }
   const n = streak().count;
+  SFX.success();
   toast(`✓ 今日打卡完成 · 连续 ${n} 天 · +10⭐`, true);
   if (navigator.vibrate) navigator.vibrate(20);
   say(v >= 7 ? { t: '今天很痒吗……辛苦了。我陪着你，我们一起慢慢来。', e: 'worried' }
     : v <= 2 ? { t: '今天状态很好呢！要继续保持哦～', e: 'happy' }
     : { t: `打卡完成！连续 ${n} 天了，继续加油吧！`, e: 'cheer' });
 }
+
+/* =========================================================
+   音效系统（Web Audio 现场合成，不用任何音频文件）
+   - 开关只存 localStorage「fuyu-sfx」，不进 state、不参与云同步
+   - 分层：普通点击（5 个音池随机 + 音高浮动）/ 保存成功（小铃）/
+     成就解锁（琶音 + 闪光）/ 小愈互动（3 变体，元素带 data-sfx="yu"）
+   ========================================================= */
+const SFX_KEY = 'fuyu-sfx';
+let sfxCtx = null, sfxMaster = null;
+function sfxEnabled() { try { return localStorage.getItem(SFX_KEY) !== '0'; } catch { return true; } }
+function sfxSetEnabled(on) { try { localStorage.setItem(SFX_KEY, on ? '1' : '0'); } catch { /* 忽略 */ } }
+function sfxAC() {
+  if (!sfxCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    sfxCtx = new AC();
+    sfxMaster = sfxCtx.createGain();
+    sfxMaster.gain.value = 0.22;   // 主增益克制，柔和不刺耳
+    sfxMaster.connect(sfxCtx.destination);
+  }
+  if (sfxCtx.state === 'suspended') sfxCtx.resume();
+  return sfxCtx;
+}
+/* 单音：f 起始频率，f2 结束频率（滑音），t 延迟（秒），dur 时长，vol 相对音量 */
+function sfxTone({ f = 660, f2 = null, t = 0, dur = 0.09, type = 'sine', vol = 0.4 }) {
+  const ac = sfxAC();
+  if (!ac || !sfxMaster) return;
+  const t0 = ac.currentTime + t;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(Math.max(30, f), t0);
+  if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(sfxMaster);
+  o.start(t0); o.stop(t0 + dur + 0.05);
+}
+/* 普通点击音池：5 个各不相同的轻响，随机抽取、不连抽同一个，每次再叠 ±6% 随机音高 */
+const SFX_CLICK_POOL = [
+  j => sfxTone({ f: 540 * j, f2: 170 * j, dur: 0.10, vol: 0.55 }),                  // 啵（气泡）
+  j => sfxTone({ f: 840 * j, dur: 0.05, type: 'triangle', vol: 0.40 }),              // 嗒
+  j => { sfxTone({ f: 660 * j, dur: 0.06, vol: 0.42 }); sfxTone({ f: 990 * j, t: 0.045, dur: 0.07, vol: 0.32 }); }, // 双音小铃
+  j => sfxTone({ f: 1180 * j, dur: 0.04, type: 'triangle', vol: 0.30 }),             // 滴
+  j => sfxTone({ f: 340 * j, f2: 210 * j, dur: 0.08, type: 'triangle', vol: 0.50 }), // 笃（木鱼感）
+];
+let sfxLastClick = -1;
+function sfxClick() {
+  if (!sfxEnabled()) return;
+  let i = Math.floor(Math.random() * SFX_CLICK_POOL.length);
+  if (i === sfxLastClick) i = (i + 1) % SFX_CLICK_POOL.length;
+  sfxLastClick = i;
+  SFX_CLICK_POOL[i](0.94 + Math.random() * 0.12);
+}
+/* 保存成功：两音小铃 + 一点高泛音，和成就音区分 */
+function sfxSuccess() {
+  if (!sfxEnabled()) return;
+  sfxTone({ f: 1318.5, dur: 0.26, vol: 0.38 });
+  sfxTone({ f: 1760, t: 0.09, dur: 0.30, vol: 0.36 });
+  sfxTone({ f: 2637, t: 0.18, dur: 0.28, vol: 0.13 });
+}
+/* 成就解锁 / 好感度提升：上扬琶音 + 高音闪烁 */
+function sfxCelebrate() {
+  if (!sfxEnabled()) return;
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+    sfxTone({ f, t: i * 0.085, dur: 0.34, type: 'triangle', vol: 0.36 });
+    sfxTone({ f: f * 2, t: i * 0.085, dur: 0.20, vol: 0.11 });
+  });
+  [2093, 2637, 2093, 3136].forEach((f, i) => sfxTone({ f, t: 0.46 + i * 0.06, dur: 0.16, vol: 0.13 }));
+}
+/* 小愈互动：3 个可爱变体随机 */
+const SFX_YU_POOL = [
+  () => { sfxTone({ f: 880, f2: 1560, dur: 0.10, vol: 0.38 }); sfxTone({ f: 1180, f2: 1760, t: 0.09, dur: 0.12, vol: 0.28 }); }, // 啾啾上扬
+  () => { sfxTone({ f: 720, f2: 260, dur: 0.09, vol: 0.48 }); sfxTone({ f: 760, f2: 300, t: 0.10, dur: 0.10, vol: 0.42 }); },   // 啵啵
+  () => [1046.5, 1318.5, 1568].forEach((f, i) => sfxTone({ f, t: i * 0.07, dur: 0.12, vol: 0.30 })),                            // 三连音
+];
+function sfxYu() { if (sfxEnabled()) pick(SFX_YU_POOL)(); }
+const SFX = { click: sfxClick, success: sfxSuccess, celebrate: sfxCelebrate, yu: sfxYu, enabled: sfxEnabled, setEnabled: sfxSetEnabled };
+
+/* 首次用户手势时预热 AudioContext（浏览器自动播放策略：懒创建 + resume） */
+document.addEventListener('pointerdown', () => { if (sfxEnabled()) sfxAC(); }, { passive: true });
+/* 全局点击音（事件委托）：小愈元素（data-sfx="yu"）只响专属音、不与普通音叠响；data-sfx-skip 的元素完全跳过 */
+document.addEventListener('click', ev => {
+  if (!sfxEnabled()) return;
+  const t = ev.target;
+  if (!(t instanceof Element)) return;
+  if (t.closest('[data-sfx="yu"]')) { sfxYu(); return; }
+  if (t.closest('[data-sfx-skip]')) return;
+  if (t.closest('button, a, [role="button"], label, summary')) sfxClick();
+});
 
 /* ---------- 事件 ---------- */
 const actions = {
@@ -1327,6 +1420,7 @@ const actions = {
     state.poem = state.poem.filter(p => p.date !== t);
     state.poem.push({ date: t, answers: [...poemDraft], score });
     save(); closeModal(); render();
+    SFX.success();
     toast(`已保存 · POEM ${score} 分（${poemLevel(score).t}）· +30⭐`);
     say(prev && score < prev.score ? { t: `比上次少了 ${prev.score - score} 分！在变好哦！`, e: 'proud' }
       : prev && score > prev.score ? { t: '这周辛苦了……没关系，有起伏很正常，我们一起调整。', e: 'worried' }
@@ -1368,7 +1462,7 @@ const actions = {
     const date = $('#pDate').value || today();
     const p = { id: uid(), date, area: pending.area, createdAt: Date.now(), blob: pending.blob };
     try { await PhotoDB.put(p); } catch { toast('保存失败，存储空间可能不足'); return; }
-    photos.push(p); sortPhotos(); closeModal(); render(); toast('照片已保存');
+    photos.push(p); sortPhotos(); closeModal(); render(); toast('照片已保存'); SFX.success();
     say({ t: '照片收好啦～以后对比一定会看到进步的！', e: 'proud' });
   },
   theme(el) { state.settings.theme = el.dataset.v; save(); applyTheme(); render(); },
@@ -1457,6 +1551,7 @@ document.addEventListener('change', ev => {
     say(nick() ? { t: `「${nick()}」……嗯，记住了！以后就这么叫你啦～`, e: 'shy' } : { t: '那我就继续叫你「你」好了～', e: 'normal' });
   }
   else if (t.id === 'petalToggle') { state.settings.petals = t.checked; save(); applyTheme(); }
+  else if (t.id === 'sfxToggle') { sfxSetEnabled(t.checked); if (t.checked) SFX.click(); }
   else if (t.dataset.medMax) {
     const m = state.settings.meds.find(x => x.id === t.dataset.medMax);
     if (m) { m.maxDays = Math.max(0, Math.min(90, parseInt(t.value, 10) || 0)); save(); toast('已更新'); }
