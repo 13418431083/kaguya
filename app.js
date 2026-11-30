@@ -403,6 +403,7 @@ function showLine() {
   const box = $('#dialogText');
   clearInterval(dlg.timer);
   dlg.full = L.t; dlg.typing = true;
+  playVoice(L.t);
   $('#dialogNext').classList.remove('show');
   const chars = [...L.t];
   let n = 0;
@@ -440,6 +441,10 @@ function idleLines() {
     { t: '压力大的时候，深呼吸……对，就是这样。', e: 'normal' },
     { t: '我、我才不是因为想见你才一直在这里的！', e: 'shy' },
     { t: '今天也辛苦了。有我陪着你呢。', e: 'happy' },
+    { t: '出门前别忘了防晒哦，紫外线对现在的皮肤可不友好。', e: 'normal' },
+    { t: '枕套被套勤换洗，睡个干净舒服的觉～', e: 'happy' },
+    { t: '夜深了就早点休息吧。睡着的时候，皮肤也在悄悄努力修复呢。', e: 'normal' },
+    { t: '管住嘴也是修行哦……辣的甜的，先让皮肤缓一缓。', e: 'cheer' },
   ])];
 }
 function stageScript() {
@@ -482,8 +487,8 @@ function stageScript() {
   }
 }
 const REACT = {
-  moist: ['保湿 +5⭐！皮肤喝饱水啦～', '好棒！洗澡后马上涂效果最好哦。', '滋润滋润～ 摸起来一定软软的。'],
-  med: ['按时用药，真乖～', '药要按医生说的量涂哦。'],
+  moist: ['保湿 +5⭐！皮肤喝饱水啦～', '好棒！洗澡后马上涂效果最好哦。', '滋润滋润～ 摸起来一定软软的。', '涂好啦！等它慢慢吸收，再穿衣服哦。', '薄薄一层、均匀涂开，这样刚刚好～'],
+  med: ['按时用药，真乖～', '药要按医生说的量涂哦。', '一步一步来，按医生交代的做准没错。'],
   trig: t => `「${t}」吗……我记下了，之后帮你分析看看。`,
   poke: [
     { t: '呀！突、突然戳我干什么啦……', e: 'shy' },
@@ -492,6 +497,9 @@ const REACT = {
     { t: '……要好好涂药哦，这才是正事！', e: 'proud' },
     { t: '诶嘿嘿～', e: 'happy' },
     { t: '你、你是不是很闲啊？那就去涂一次保湿吧！', e: 'cheer' },
+    { t: '戳、戳……好啦，我知道你在这里。', e: 'normal' },
+    { t: '被你抓到我在发呆了……就一下下嘛。', e: 'shy' },
+    { t: '轻、轻一点！我的脸蛋又不是按钮……', e: 'worried' },
   ],
 };
 
@@ -1048,6 +1056,7 @@ function viewMe() {
     <div class="field"><span>主题</span><div class="seg">${[['auto', '跟随时间'], ['day', '白天'], ['night', '夜晚']].map(([v, t]) => `<button data-act="theme" data-v="${v}" class="${s.theme === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     <label class="switch-row"><span>樱花飘落特效</span><input type="checkbox" id="petalToggle" ${s.petals ? 'checked' : ''}><i class="switch"></i></label>
     <label class="switch-row" data-sfx-skip><span>音效</span><input type="checkbox" id="sfxToggle" ${sfxEnabled() ? 'checked' : ''}><i class="switch"></i></label>
+    <label class="switch-row" data-sfx-skip><span>语音</span><input type="checkbox" id="voiceToggle" ${voiceEnabled() ? 'checked' : ''}><i class="switch"></i></label>
   </section>
 
   <section class="card">
@@ -1379,6 +1388,90 @@ document.addEventListener('click', ev => {
   if (t.closest('button, a, [role="button"], label, summary')) sfxClick();
 });
 
+/* =========================================================
+   小愈语音（微软晓晓音色预合成 mp3，按台词原文查表播放）
+   - 开关只存 localStorage「fuyu-voice」，不进 state、不参与云同步
+   - showLine() 每显示一行新台词时查 VOICE_MAP：命中才播，未命中
+     （带模板插值的动态句）保持安静；新一句开始前先停掉上一句
+   ========================================================= */
+const VOICE_MAP = {
+  "要记得多喝水哦，身体里面也要保湿～": "assets/voice/v01.mp3",
+  "指甲剪短一点，晚上不小心抓到也不容易伤到皮肤。": "assets/voice/v02.mp3",
+  "洗澡水不要太烫，温温的就好啦。": "assets/voice/v03.mp3",
+  "纯棉的衣服对皮肤最温柔了！": "assets/voice/v04.mp3",
+  "压力大的时候，深呼吸……对，就是这样。": "assets/voice/v05.mp3",
+  "我、我才不是因为想见你才一直在这里的！": "assets/voice/v06.mp3",
+  "今天也辛苦了。有我陪着你呢。": "assets/voice/v07.mp3",
+  "出门前别忘了防晒哦，紫外线对现在的皮肤可不友好。": "assets/voice/v08.mp3",
+  "枕套被套勤换洗，睡个干净舒服的觉～": "assets/voice/v09.mp3",
+  "夜深了就早点休息吧。睡着的时候，皮肤也在悄悄努力修复呢。": "assets/voice/v10.mp3",
+  "管住嘴也是修行哦……辣的甜的，先让皮肤缓一缓。": "assets/voice/v11.mp3",
+  "最近和你说话越来越自然了呢……嘿嘿。": "assets/voice/v12.mp3",
+  "有你在身边，我也变得更有干劲了！": "assets/voice/v13.mp3",
+  "不用说我也知道，你今天一定又很努力吧？": "assets/voice/v14.mp3",
+  "不管去哪里，我都想陪着你。": "assets/voice/v15.mp3",
+  "能遇见你，大概是命中注定吧……啊、我什么都没说！": "assets/voice/v16.mp3",
+  "谢谢你，一直一直坚持下来。以后也请多指教。": "assets/voice/v17.mp3",
+  "谢谢你一直陪着我……": "assets/voice/v18.mp3",
+  "好感度提升了！": "assets/voice/v19.mp3",
+  "保湿 +5⭐！皮肤喝饱水啦～": "assets/voice/v20.mp3",
+  "好棒！洗澡后马上涂效果最好哦。": "assets/voice/v21.mp3",
+  "滋润滋润～ 摸起来一定软软的。": "assets/voice/v22.mp3",
+  "涂好啦！等它慢慢吸收，再穿衣服哦。": "assets/voice/v23.mp3",
+  "薄薄一层、均匀涂开，这样刚刚好～": "assets/voice/v24.mp3",
+  "按时用药，真乖～": "assets/voice/v25.mp3",
+  "药要按医生说的量涂哦。": "assets/voice/v26.mp3",
+  "一步一步来，按医生交代的做准没错。": "assets/voice/v27.mp3",
+  "呀！突、突然戳我干什么啦……": "assets/voice/v28.mp3",
+  "嗯？有什么事吗？": "assets/voice/v29.mp3",
+  "再戳的话……我要生气了哦！（其实没有）": "assets/voice/v30.mp3",
+  "……要好好涂药哦，这才是正事！": "assets/voice/v31.mp3",
+  "诶嘿嘿～": "assets/voice/v32.mp3",
+  "你、你是不是很闲啊？那就去涂一次保湿吧！": "assets/voice/v33.mp3",
+  "戳、戳……好啦，我知道你在这里。": "assets/voice/v34.mp3",
+  "被你抓到我在发呆了……就一下下嘛。": "assets/voice/v35.mp3",
+  "轻、轻一点！我的脸蛋又不是按钮……": "assets/voice/v36.mp3",
+  "先拖动下面的瘙痒滑块，告诉我今天感觉怎么样？": "assets/voice/v37.mp3",
+  "从今天开始，我会一直陪着你的！": "assets/voice/v38.mp3",
+  "今天好像很难受呢……": "assets/voice/v39.mp3",
+  "忍住不要抓哦，可以冷敷一下，或者按医生说的用药。": "assets/voice/v40.mp3",
+  "我会一直在这里陪你的。": "assets/voice/v41.mp3",
+  "今天的任务全部完成啦！": "assets/voice/v42.mp3",
+  "你真的很努力呢……我都有好好看在眼里哦。": "assets/voice/v43.mp3",
+  "这里会显示你的变化曲线。先记录几天看看吧！": "assets/voice/v44.mp3",
+  "看吧，努力是会有回报的～": "assets/voice/v45.mp3",
+  "最近好像有点反复呢……": "assets/voice/v46.mp3",
+  "看看下面的「诱因线索」，说不定能找到原因。": "assets/voice/v47.mp3",
+  "已经是最高等级了……以后也要一直在一起哦。": "assets/voice/v48.mp3",
+  "照片要在同样的光线和角度下拍，对比才准确哦。": "assets/voice/v49.mp3",
+  "照片只保存在你自己的设备上，放心吧～": "assets/voice/v50.mp3",
+  "这里可以管理药物、提醒，还有告诉我该怎么称呼你～": "assets/voice/v51.mp3",
+  "记得定期导出备份哦，不然……我会把你忘掉的。（小声）": "assets/voice/v52.mp3",
+  "变化不明显也没关系，湿疹本来就是慢慢好的。": "assets/voice/v53.mp3",
+  "今天很痒吗……辛苦了。我陪着你，我们一起慢慢来。": "assets/voice/v54.mp3",
+  "今天状态很好呢！要继续保持哦～": "assets/voice/v55.mp3",
+  "三次保湿全部完成！今天的你闪闪发光✨": "assets/voice/v56.mp3",
+  "这周辛苦了……没关系，有起伏很正常，我们一起调整。": "assets/voice/v57.mp3",
+  "自评完成！每周坚持做，变化就会看得很清楚。": "assets/voice/v58.mp3",
+  "好好享受吧，然后……明天也要继续加油哦！": "assets/voice/v59.mp3",
+  "照片收好啦～以后对比一定会看到进步的！": "assets/voice/v60.mp3",
+  "……初次见面，我是小愈。从今天开始请多指教！": "assets/voice/v61.mp3",
+  "那我就继续叫你「你」好了～": "assets/voice/v62.mp3",
+};
+const VOICE_KEY = 'fuyu-voice';
+function voiceEnabled() { try { return localStorage.getItem(VOICE_KEY) !== '0'; } catch { return true; } }
+function voiceSetEnabled(on) { try { localStorage.setItem(VOICE_KEY, on ? '1' : '0'); } catch { /* 忽略 */ } if (!on) stopVoice(); }
+let voiceAudio = null;
+function stopVoice() { if (voiceAudio) { try { voiceAudio.pause(); } catch { /* 忽略 */ } voiceAudio = null; } }
+function playVoice(text) {
+  stopVoice();
+  if (!voiceEnabled()) return;
+  const src = VOICE_MAP[text];
+  if (!src) return;
+  voiceAudio = new Audio(src);
+  voiceAudio.play().catch(() => {});
+}
+
 /* ---------- 事件 ---------- */
 const actions = {
   gotoTab(el) { location.hash = el.dataset.tab; },
@@ -1552,6 +1645,7 @@ document.addEventListener('change', ev => {
   }
   else if (t.id === 'petalToggle') { state.settings.petals = t.checked; save(); applyTheme(); }
   else if (t.id === 'sfxToggle') { sfxSetEnabled(t.checked); if (t.checked) SFX.click(); }
+  else if (t.id === 'voiceToggle') { voiceSetEnabled(t.checked); }
   else if (t.dataset.medMax) {
     const m = state.settings.meds.find(x => x.id === t.dataset.medMax);
     if (m) { m.maxDays = Math.max(0, Math.min(90, parseInt(t.value, 10) || 0)); save(); toast('已更新'); }
