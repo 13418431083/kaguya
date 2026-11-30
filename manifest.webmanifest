@@ -1,0 +1,14 @@
+{
+  "name": "肤愈 · 湿疹日记",
+  "short_name": "肤愈",
+  "description": "湿疹每日打卡、趋势分析、照片对比与就诊报告",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff3f8",
+  "theme_color": "#f06ba8",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
